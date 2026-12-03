@@ -4,22 +4,37 @@ import CoreMotion
 import Foundation
 
 var args = Array(CommandLine.arguments.dropFirst())
+if args.contains("--help") || args.contains("-h") {
+    print("usage: nod [question] [--voice NAME] [--debug]\nexit 0 = nod (yes), 1 = shake (no), 2 = timeout/unavailable")
+    exit(0)
+}
 let debug = args.contains("--debug")
 args.removeAll { $0 == "--debug" }
 var voice = "Sangeeta (Enhanced)"  // falls back to the system voice if it isn't installed
-if let i = args.firstIndex(of: "--voice"), i + 1 < args.count { voice = args[i + 1]; args.removeSubrange(i...i + 1) }
+if let i = args.firstIndex(of: "--voice") {
+    guard i + 1 < args.count else {
+        fputs("error: --voice requires a voice name\n", stderr)
+        exit(2)
+    }
+    voice = args[i + 1]
+    args.removeSubrange(i...i + 1)
+}
 let question = args.joined(separator: " ")
 let timeout = 6.0  // listening window after the tone, like AirPods call gestures
 
 let mm = CMHeadphoneMotionManager()
-if args.contains("--help") || args.contains("-h") { print("usage: nod [question] [--voice NAME] [--debug]\nexit 0 = nod (yes), 1 = shake (no), 2 = timeout/unavailable"); exit(0) }
 guard mm.isDeviceMotionAvailable else { print("unavailable: no supported AirPods"); exit(2) }
 
-func run(_ path: String, _ arguments: [String]) -> String {
+func run(_ path: String, _ arguments: [String], timeout: TimeInterval = 15) -> String {
     let p = Process(), out = Pipe()
     p.executableURL = URL(fileURLWithPath: path); p.arguments = arguments; p.standardOutput = out
-    try? p.run(); p.waitUntilExit()
-    return String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    do { try p.run() } catch { return "" }
+    let killWork = DispatchWorkItem { if p.isRunning { p.terminate() } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killWork)
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    killWork.cancel()
+    return String(data: data, encoding: .utf8) ?? ""
 }
 let hasVoice = run("/usr/bin/say", ["-v", "?"]).split(separator: "\n").contains { $0.hasPrefix(voice + " ") }
 func speak(_ text: String) { _ = run("/usr/bin/say", (hasVoice ? ["-v", voice] : []) + ["-r", "200", text]) }
@@ -60,6 +75,7 @@ mm.startDeviceMotionUpdates(to: OperationQueue.main) { m, err in
     if debug { print(String(format: "pitch %+.2f yaw %+.2f  swings p %d y %d", a.pitch, a.yaw, ps, ys)) }
     if ys >= 3 && ys > ps { done = true; finish("shake", "Basso", 1) }
     if ps >= 3 && ps > ys { done = true; finish("nod", "Glass", 0) }
+    if ys >= 3 && ps >= 3 && ys == ps { pitch = Swings(); yaw = Swings() }
 }
 
 // One retry: if nothing was caught, say so and listen once more before giving up.

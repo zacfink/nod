@@ -1,6 +1,6 @@
 # Nod
 
-Answer your AI with your head. `./nod "Merge the branch?"` reads the question out loud through your AirPods, plays a tone, then listens for 6 seconds: nod for yes, shake for no.
+Answer your AI with your head. `./nod "Open the notes?"` reads the question out loud through your AirPods, plays a tone, then listens for 6 seconds: nod for yes, shake for no.
 
 - **Yes:** three up-down swings → prints `nod`, exit code 0
 - **No:** three side-to-side swings → prints `shake`, exit code 1
